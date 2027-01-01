@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src https://api.github.com; img-src blob: data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Sửa tin</title>
+<style>
+:root{--n:#f4f5f7;--k:#fff;--c:#16181d;--m:#667085;--v:#dfe2e8;--x:#1664d9;--d:#c4291c;--l:#12804a}
+@media(prefers-color-scheme:dark){:root{--n:#101216;--k:#1a1d23;--c:#eceef2;--m:#9aa3b2;--v:#2d323c;--x:#5b9bff;--d:#ff7a6b;--l:#4cc38a}}
+*{box-sizing:border-box}body{margin:0;background:var(--n);color:var(--c);font:16px/1.5 system-ui,"Segoe UI",sans-serif;padding-bottom:96px}
+main{max-width:720px;margin:auto;padding:16px}h1{font-size:20px;margin:4px 0 12px}h2{font-size:16px;margin:0 0 8px}
+.k{background:var(--k);border:1px solid var(--v);border-radius:12px;padding:14px;margin:0 0 14px}
+label{display:block;font-size:13px;color:var(--m);margin:10px 0 4px}
+input,textarea,select{width:100%;font:inherit;color:inherit;background:var(--n);border:1px solid var(--v);border-radius:8px;padding:10px}
+textarea{resize:vertical;min-height:52px;field-sizing:content;max-height:60vh}
+button{font:inherit;font-weight:600;border:1px solid var(--v);background:var(--k);color:inherit;border-radius:10px;padding:10px 14px;cursor:pointer}
+button.chinh{background:var(--x);border-color:var(--x);color:#fff}@media(prefers-color-scheme:dark){button.chinh{color:#0b1220}}
+button:disabled{opacity:.5}:focus-visible{outline:3px solid var(--x);outline-offset:2px}
+.hang{display:flex;gap:8px;flex-wrap:wrap}.mo{color:var(--m);font-size:14px}.loi{color:var(--d)}.tot{color:var(--l)}
+.anh{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px}
+.anh figure{margin:0;border:1px solid var(--v);border-radius:10px;overflow:hidden}.anh img{width:100%;aspect-ratio:4/3;object-fit:cover;display:block;background:var(--v)}
+.anh figcaption{font-size:12px;padding:6px 8px;color:var(--m);overflow-wrap:anywhere}.anh button{width:100%;border:0;border-top:1px solid var(--v);border-radius:0;font-size:14px;padding:9px}
+.anh .bo img{opacity:.25}.day{position:fixed;inset:auto 0 0;background:var(--k);border-top:1px solid var(--v);padding:10px 16px calc(10px + env(safe-area-inset-bottom))}
+.day>div{max-width:720px;margin:auto;display:flex;gap:10px;align-items:center}.day span{flex:1;font-size:14px}
+a{color:var(--x)}.ds a{display:block;padding:10px 0;border-top:1px solid var(--v);text-decoration:none}[hidden]{display:none!important}
+</style></head><body><main id="m"></main>
+<div class="day" id="day" hidden><div><span id="tt" role="status"></span><button class="chinh" id="xong">Xong, làm lại video</button></div></div>
+<script>
+'use strict';
+const $ = s => document.querySelector(s), M = $('#m'), API = 'https://api.github.com';
+let CF = {}; try { CF = JSON.parse(localStorage.getItem('sua_tin') || '{}'); } catch (e) {}
+const WF = 'lam_tin.yml', LO = /^\d{4}-\d{2}-\d{2}_\d{4}$/;
+let T = null, S = null, LUOT = 0;
+function el(t, a, ...c) { const e = document.createElement(t);
+  for (const [k, v] of Object.entries(a || {})) { if (k.startsWith('on')) e[k] = v; else if (k in e && k !== 'list') e[k] = v; else e.setAttribute(k, v); }
+  e.append(...c.filter(x => x !== null && x !== undefined)); return e; }
+async function gh(p, o = {}) {
+  const r = await fetch(API + '/repos/' + CF.repo + p, {...o, cache: 'no-store', headers: {Authorization: 'Bearer ' + CF.token, Accept: o.raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28'}});
+  if (!r.ok) { const e = new Error(r.status === 401 ? 'Mã truy cập sai hoặc đã hết hạn.' : r.status === 403 ? 'Mã truy cập thiếu quyền (cần Contents: Read, Actions: Read and write).' : r.status === 404 ? 'Không tìm thấy. Tin có thể đã quá 7 ngày, hoặc sai tên kho.' : 'GitHub báo lỗi ' + r.status); e.ma = r.status; throw e; }
+  return r; }
+const tep = (lo, p) => gh('/contents/' + p.split('/').map(encodeURIComponent).join('/') + '?ref=' + encodeURIComponent('lo-' + lo), {raw: 1});
+const chu = async (lo, p) => (await tep(lo, p)).text();
+const thu = async (f, d) => { try { return await f(); } catch (e) { if (e.ma === 404) return d; throw e; } };
+function baoLoi(e) { M.append(el('p', {className: 'loi'}, e.message || String(e)), el('button', {onclick: caiDat}, 'Cài đặt lại mã truy cập')); }
+
+/* ---- đọc / ghi kịch bản: cùng định dạng KICH_BAN.txt ---- */
+const TRUONG = ['LỜI ĐỌC', 'CHỮ', 'ẢNH', 'ĐỒ HỌA'];
+function docKB(text) { const ra = []; let t = null, c = null, cuoi = '';
+  for (const d of text.replace(/\r/g, '').split('\n')) { const s = d.trim(); let m;
+    if ((m = s.match(/^#####\s*TIN\s*(\d+)\s*(?:\|\s*(.+?))?\s*#####$/i))) { t = {so: +m[1], loai: m[2] || 'THẾ GIỚI', dau: {}, canh: []}; ra.push(t); c = null; cuoi = ''; continue; }
+    if (!t || s.startsWith('#')) continue;
+    if (/^===\s*CẢNH/i.test(s)) { c = {}; t.canh.push(c); cuoi = ''; continue; }
+    if ((m = s.match(/^(TIÊU ĐỀ|NGUỒN|KIỂM TRA|GÓP Ý|DUYỆT|LỜI ĐỌC|CHỮ|ẢNH|ĐỒ HỌA|ĐỒ HOẠ)\s*:\s*(.*)$/i))) { cuoi = m[1].toUpperCase().replace('HOẠ', 'HỌA'); (c || t.dau)[cuoi] = m[2]; continue; }
+    if (s && ((c && cuoi === 'LỜI ĐỌC') || (!c && cuoi === 'KIỂM TRA'))) (c || t.dau)[cuoi] += ' ' + s; }
+  return ra; }
+const g = s => (s || '').replace(/\s+/g, ' ').trim();
+const ghiKB = t => [`##### TIN ${t.so} | ${t.loai} #####`, 'TIÊU ĐỀ: ' + g(t.dau['TIÊU ĐỀ']), 'NGUỒN: ' + g(t.dau['NGUỒN']), 'KIỂM TRA: ' + g(t.dau['KIỂM TRA']), 'GÓP Ý: ', 'DUYỆT: chưa', '',
+  ...t.canh.flatMap((c, i) => [`=== CẢNH ${i + 1} ===`, ...TRUONG.map(k => k + ': ' + g(c[k])), ''])].join('\n');
+
+/* ---- màn hình ---- */
+function caiDat() { $('#day').hidden = true; M.replaceChildren(el('h1', {}, 'Kết nối với BOT'));
+  const kho = el('input', {value: CF.repo || '', placeholder: 'ten-github/diem-tin-bot', autocapitalize: 'off', id: 'kho'}), tk = el('input', {type: 'password', value: '', autocomplete: 'off', id: 'tk'}), bao = el('p', {className: 'loi'});
+  M.append(el('div', {className: 'k'}, el('label', {htmlFor: 'kho'}, 'Kho chứa BOT'), kho, el('label', {htmlFor: 'tk'}, 'Mã truy cập GitHub'), tk,
+    el('p', {className: 'mo'}, 'Chỉ cần nhập một lần. Mã chỉ lưu trong trình duyệt này và chỉ gửi tới GitHub.'), bao,
+    el('button', {className: 'chinh', onclick: async () => { const cu = CF; CF = {repo: kho.value.trim().replace(/^https:\/\/github\.com\/|\/+$|\.git$/g, ''), token: tk.value.trim() || cu.token || ''};
+      if (!/^[\w.-]+\/[\w.-]+$/.test(CF.repo)) { bao.textContent = 'Kho phải có dạng ten-github/ten-kho'; CF = cu; return; }
+      try { await gh(''); localStorage.setItem('sua_tin', JSON.stringify(CF)); mo(); } catch (e) { bao.textContent = e.message; CF = cu; } }}, 'Kết nối'))); }
+
+async function trangChu(luot) { $('#day').hidden = true; M.replaceChildren(el('h1', {}, 'BOT điểm tin'));
+  const cd = el('input', {placeholder: 'Để trống = tin hot nhất', id: 'cd'}), bao = el('p', {className: 'mo', role: 'status'});
+  const nut = el('button', {className: 'chinh', onclick: async () => { nut.disabled = true; try { await gui({viec: 'moi', chu_de: cd.value.trim()}); bao.textContent = 'Đã giao việc. Video sẽ tới Zalo khi xong.'; } catch (e) { bao.textContent = e.message; nut.disabled = false; } }}, 'Làm tin mới ngay');
+  M.append(el('div', {className: 'k'}, el('label', {htmlFor: 'cd'}, 'Tin về chủ đề'), cd, el('p', {}, nut), bao));
+  const k = el('div', {className: 'k ds'}, el('h2', {}, 'Tin 7 ngày qua')); M.append(k);
+  const ds = (await (await gh('/git/matching-refs/heads/lo-')).json()).map(x => x.ref.slice(14)).filter(x => LO.test(x)).sort().reverse().slice(0, 15);
+  if (!ds.length) k.append(el('p', {className: 'mo'}, 'Chưa có tin nào.'));
+  const kq = await Promise.all(ds.map(lo => thu(() => chu(lo, 'KICH_BAN.txt'), '').then(docKB)));
+  if (luot !== LUOT) return;
+  ds.forEach((lo, i) => kq[i].forEach(t => k.append(el('a', {href: `#lo=${lo}&tin=${t.so}`}, t.dau['TIÊU ĐỀ'] || '(chưa có tiêu đề)', el('div', {className: 'mo'}, lo.replace('_', ' ').replace(/(\d\d)(\d\d)$/, '$1:$2') + ' · ' + t.loai))))); }
+
+const gui = inputs => gh('/actions/workflows/' + WF + '/dispatches', {method: 'POST', body: JSON.stringify({ref: S || 'main', inputs})});
+
+async function trangTin(lo, tin, luot) { M.replaceChildren(el('p', {className: 'mo'}, 'Đang mở tin...')); $('#day').hidden = true;
+  const kb = docKB(await chu(lo, 'KICH_BAN.txt')); T = kb.find(t => t.so === tin); if (!T) throw new Error('Không thấy tin này.');
+  const da = JSON.parse(await thu(() => chu(lo, `tin_${tin}/ANH_DUYET.json`), 'null'));
+  if (luot !== LUOT) return;
+  const chua = T.canh.some(c => /chờ AI viết/.test(c['LỜI ĐỌC'] || '')) || !T.canh.length;
+  const bo = new Set(), o = {}; let dan = null, tam = null, gy = null;
+  M.replaceChildren(el('p', {}, el('a', {href: '#'}, '‹ Tất cả tin')));
+  const nhap = (obj, k, nhan, dong) => { const id = 'f' + Math.random().toString(36).slice(2), x = el(dong ? 'textarea' : 'input', {id, value: obj[k] || '', oninput: () => { obj[k] = x.value; }}); if (dong) x.rows = dong; return [el('label', {htmlFor: id}, nhan), x]; };
+  if (chua) {
+    dan = el('textarea', {rows: 10, id: 'dan', placeholder: 'Dán câu trả lời của claude.ai vào đây'});
+    const bao = el('span', {className: 'mo', role: 'status'});
+    M.append(el('div', {className: 'k'}, el('h1', {}, T.dau['TIÊU ĐỀ'] || ''), el('p', {}, 'Tin này chưa có kịch bản. Sao chép yêu cầu, dán vào claude.ai, rồi dán câu trả lời xuống dưới.'),
+      el('div', {className: 'hang'}, el('button', {onclick: async () => { try { await navigator.clipboard.writeText(dan.yc); bao.textContent = 'Đã sao chép'; } catch (e) { bao.textContent = 'Trình duyệt chặn sao chép, hãy mở trang này bằng Chrome'; } }}, 'Sao chép yêu cầu'), bao), el('label', {htmlFor: 'dan'}, 'Kịch bản'), dan));
+    dan.yc = await thu(() => chu(lo, `tin_${tin}/NHO_AI_VIET.txt`), '');
+  } else {
+    if (T.dau['KIỂM TRA']) M.append(el('div', {className: 'k'}, el('h2', {className: 'loi'}, 'Cần kiểm tra'), T.dau['KIỂM TRA']));
+    gy = el('textarea', {rows: 2, id: 'gy', placeholder: 'Ví dụ: mở đầu hấp dẫn hơn, bỏ cảnh 4'});
+    M.append(el('div', {className: 'k'}, ...nhap(T.dau, 'TIÊU ĐỀ', 'Tiêu đề', 2), el('label', {htmlFor: 'gy'}, 'Nhờ AI viết lại theo góp ý (không bắt buộc)'), gy));
+    if (da && (da.nhan_vat || []).length) { tam = el('select', {id: 'tam'}, el('option', {value: '*'}, 'Giữ như hiện tại' + (da.trong_tam ? ': ' + da.trong_tam : '')), ...da.nhan_vat.map(x => el('option', {value: '=' + x[0]}, x[0])), el('option', {value: '='}, 'Không có trọng tâm'));
+      M.append(el('div', {className: 'k'}, el('label', {htmlFor: 'tam'}, 'Nhân vật trọng tâm'), tam)); }
+    const tai = [];
+    T.canh.forEach((c, i) => { const k = el('div', {className: 'k'}, el('h2', {}, 'Cảnh ' + (i + 1)), ...nhap(c, 'LỜI ĐỌC', 'Lời đọc', 5), ...nhap(c, 'CHỮ', 'Chữ to trên màn hình', 0), ...nhap(c, 'ẢNH', 'Từ khóa tìm ảnh (tiếng Anh, cách nhau bằng ;)', 2), ...nhap(c, 'ĐỒ HỌA', 'Đồ họa', 2));
+      const ds = new Map((((da && da.canh[i]) || {}).lich || []).map(x => [x.file, x]));
+      if (ds.size) { const l = el('div', {className: 'anh'}); k.append(el('label', {}, 'Ảnh trong cảnh này'), l);
+        for (const x of ds.values()) { const im = el('img', {alt: x.tieu_de || x.file}), f = el('figure', {}, im, el('figcaption', {}, x.do_hoa ? 'Đồ họa BOT vẽ' : (x.tieu_de || x.q || '').slice(0, 70)));
+          if (!x.do_hoa) { const n = el('button', {onclick: () => { bo.has(x.file) ? bo.delete(x.file) : bo.add(x.file); (o[x.file] || []).forEach(z => z()); }}, 'Bỏ ảnh này'); (o[x.file] = o[x.file] || []).push(() => { const b = bo.has(x.file); f.className = b ? 'bo' : ''; n.textContent = b ? 'Giữ lại' : 'Bỏ ảnh này'; }); f.append(n); }
+          l.append(f); tai.push([im, x.file]); } }
+      M.append(k); });
+    const nho = {}; (async () => { for (const [im, f] of tai) { if (luot !== LUOT) return; try { nho[f] = nho[f] || URL.createObjectURL(await (await tep(lo, `tin_${tin}/anh/${f}`)).blob()); im.src = nho[f]; } catch (e) { im.alt = 'Không tải được ảnh'; } } })();
+  }
+  const nut = $('#xong'), tt = $('#tt'); $('#day').hidden = false; nut.disabled = false; tt.textContent = ''; tt.className = '';
+  nut.onclick = async () => { nut.disabled = true; tt.className = ''; tt.textContent = 'Đang gửi...';
+    try {
+      const run = (await (await gh('/actions/workflows/' + WF + '/runs?per_page=20')).json()).workflow_runs || [];
+      if (run.some(r => ['queued', 'pending', 'waiting'].includes(r.status) && (r.display_title || '').startsWith('sua ' + lo))) throw new Error('BOT đang có một lần sửa chờ chạy. Đợi video về Zalo rồi gửi tiếp.');
+      const nd = {kich_ban: chua ? dan.value : ghiKB(T), bo_anh: [...bo]};
+      if (chua && !/LỜI ĐỌC/i.test(dan.value)) throw new Error('Chưa dán kịch bản.');
+      if (gy && gy.value.trim()) nd.gop_y = gy.value.trim();
+      if (tam && tam.value !== '*') nd.trong_tam = tam.value.slice(1);
+      const s = JSON.stringify(nd); if (s.length > 60000) throw new Error('Kịch bản quá dài.');
+      await gui({viec: 'sua', lo, tin: String(tin), noi_dung: s});
+      tt.className = 'tot'; tt.textContent = 'Đã giao cho BOT. Video mới sẽ tới Zalo khi xong.';
+      setTimeout(() => { if (luot === LUOT) nut.disabled = false; }, 20000);
+    } catch (e) { tt.className = 'loi'; tt.textContent = e.message; nut.disabled = false; } }; }
+
+async function mo() { const luot = ++LUOT; if (!CF.repo || !CF.token) return caiDat();
+  const q = new URLSearchParams(location.hash.slice(1)), lo = q.get('lo') || '', tin = q.get('tin') || '';
+  try { if (!S) S = (await (await gh('')).json()).default_branch; if (LO.test(lo) && /^\d{1,2}$/.test(tin)) await trangTin(lo, +tin, luot); else await trangChu(luot); } catch (e) { if (luot === LUOT) { M.replaceChildren(el('h1', {}, 'Chưa mở được')); baoLoi(e); } } }
+addEventListener('hashchange', mo); mo();
+</script></body></html>
