@@ -22,7 +22,8 @@ button:disabled{opacity:.5}:focus-visible{outline:3px solid var(--x);outline-off
 .anh figcaption{font-size:12px;padding:6px 8px;color:var(--m);overflow-wrap:anywhere}.anh button{width:100%;border:0;border-top:1px solid var(--v);border-radius:0;font-size:14px;padding:9px}
 .anh .bo img{opacity:.25}.day{position:fixed;inset:auto 0 0;background:var(--k);border-top:1px solid var(--v);padding:10px 16px calc(10px + env(safe-area-inset-bottom))}
 .day>div{max-width:720px;margin:auto;display:flex;gap:10px;align-items:center}.day span{flex:1;font-size:14px}
-a{color:var(--x)}.ds a{display:block;padding:10px 0;border-top:1px solid var(--v);text-decoration:none}[hidden]{display:none!important}
+a{color:var(--x)}.ds a{display:block;padding:10px 0;border-top:1px solid var(--v);text-decoration:none}
+.dong{display:flex;gap:12px;align-items:center;border-top:1px solid var(--v)}.dong input{width:22px;height:22px;flex:none;margin:0}.dong a{flex:1;min-width:0;border:0!important}.dong.da{opacity:.4}button.xoa{color:var(--d)}[hidden]{display:none!important}
 </style></head><body><main id="m"></main>
 <div class="day" id="day" hidden><div><span id="tt" role="status"></span><button class="chinh" id="xong">Xong, làm lại video</button></div></div>
 <script>
@@ -71,11 +72,25 @@ async function trangChu(luot) { $('#day').hidden = true; M.replaceChildren(el('h
   const nut = el('button', {className: 'chinh', onclick: async () => { nut.disabled = true; try { await gui({viec: 'moi', chu_de: cd.value.trim()}); bao.textContent = 'Đã giao việc. Video sẽ tới Zalo khi xong.'; } catch (e) { bao.textContent = e.message; nut.disabled = false; } }}, 'Làm tin mới ngay');
   M.append(el('div', {className: 'k'}, el('label', {htmlFor: 'cd'}, 'Tin về chủ đề'), cd, el('p', {}, nut), bao));
   const k = el('div', {className: 'k ds'}, el('h2', {}, 'Tin 7 ngày qua')); M.append(k);
-  const ds = (await (await gh('/git/matching-refs/heads/lo-')).json()).map(x => x.ref.slice(14)).filter(x => LO.test(x)).sort().reverse().slice(0, 15);
+  const ds = (await (await gh('/git/matching-refs/heads/lo-')).json()).map(x => x.ref.slice(14)).filter(x => LO.test(x)).sort().reverse().slice(0, 30);
   if (!ds.length) k.append(el('p', {className: 'mo'}, 'Chưa có tin nào.'));
   const kq = await Promise.all(ds.map(lo => thu(() => chu(lo, 'KICH_BAN.txt'), '').then(docKB)));
   if (luot !== LUOT) return;
-  ds.forEach((lo, i) => kq[i].forEach(t => k.append(el('a', {href: `#lo=${lo}&tin=${t.so}`}, t.dau['TIÊU ĐỀ'] || '(chưa có tiêu đề)', el('div', {className: 'mo'}, lo.replace('_', ' ').replace(/(\d\d)(\d\d)$/, '$1:$2') + ' · ' + t.loai))))); }
+  const chon = new Map(), bx = el('p', {className: 'mo', role: 'status'}, 'Tích vào tin đã đăng lên mạng để xóa dữ liệu.');
+  const nx = el('button', {className: 'xoa', disabled: true}, 'Xóa tin đã đăng'), ve = () => { nx.disabled = !chon.size; nx.textContent = chon.size ? `Xóa ${chon.size} tin đã đăng` : 'Xóa tin đã đăng'; };
+  if (kq.some(x => x.length)) k.append(bx, el('p', {}, nx)); else if (ds.length) k.append(el('p', {className: 'mo'}, 'Chưa có tin nào.'));
+  ds.forEach((lo, i) => kq[i].forEach(t => { const ten = t.dau['TIÊU ĐỀ'] || '(chưa có tiêu đề)', d = el('div', {className: 'dong'});
+    const o = el('input', {type: 'checkbox', 'aria-label': 'Đã đăng: ' + ten, onchange: () => { const m = lo + '/' + t.so; o.checked ? chon.set(m, {lo, tin: t.so, d, o}) : chon.delete(m); ve(); }});
+    d.append(o, el('a', {href: `#lo=${lo}&tin=${t.so}`}, ten, el('div', {className: 'mo'}, lo.replace('_', ' ').replace(/(\d\d)(\d\d)$/, '$1:$2') + ' · ' + t.loai))); k.append(d); }));
+  nx.onclick = async () => { const x = [...chon.values()];
+    if (!confirm(`Xóa hết dữ liệu của ${x.length} tin đã đăng?\n\nKịch bản và ảnh sẽ mất hẳn, không sửa lại được nữa. Video trên TikTok và trong Zalo không bị ảnh hưởng.`)) return;
+    nx.disabled = true; bx.className = 'mo'; bx.textContent = 'Đang gửi...';
+    try { if (await dangChay(() => true)) throw new Error('BOT đang chạy một việc khác. Đợi xong rồi bấm lại.');
+      await gui({viec: 'xoa', noi_dung: JSON.stringify(x.map(v => ({lo: v.lo, tin: v.tin})))});
+      x.forEach(v => { v.d.className = 'dong da'; v.o.disabled = true; }); chon.clear(); ve(); bx.className = 'tot'; bx.textContent = 'Đã giao cho BOT. Zalo sẽ báo khi xóa xong.';
+    } catch (e) { bx.className = 'loi'; bx.textContent = e.message; nx.disabled = false; } }; }
+
+const dangChay = async loc => ((await (await gh('/actions/workflows/' + WF + '/runs?per_page=20')).json()).workflow_runs || []).some(r => r.status !== 'completed' && loc(r));
 
 const gui = inputs => gh('/actions/workflows/' + WF + '/dispatches', {method: 'POST', body: JSON.stringify({ref: S || 'main', inputs})});
 
@@ -112,8 +127,8 @@ async function trangTin(lo, tin, luot) { M.replaceChildren(el('p', {className: '
   const nut = $('#xong'), tt = $('#tt'); $('#day').hidden = false; nut.disabled = false; tt.textContent = ''; tt.className = '';
   nut.onclick = async () => { nut.disabled = true; tt.className = ''; tt.textContent = 'Đang gửi...';
     try {
-      const run = (await (await gh('/actions/workflows/' + WF + '/runs?per_page=20')).json()).workflow_runs || [];
-      if (run.some(r => ['queued', 'pending', 'waiting'].includes(r.status) && (r.display_title || '').startsWith('sua ' + lo))) throw new Error('BOT đang có một lần sửa chờ chạy. Đợi video về Zalo rồi gửi tiếp.');
+      if (await dangChay(r => r.display_title === 'xoa')) throw new Error('BOT đang xóa tin đã đăng. Đợi Zalo báo xong rồi gửi tiếp.');
+      if (await dangChay(r => r.status !== 'in_progress' && (r.display_title || '').startsWith('sua ' + lo))) throw new Error('BOT đang có một lần sửa chờ chạy. Đợi video về Zalo rồi gửi tiếp.');
       const nd = {kich_ban: chua ? dan.value : ghiKB(T), bo_anh: [...bo]};
       if (chua && !/LỜI ĐỌC/i.test(dan.value)) throw new Error('Chưa dán kịch bản.');
       if (gy && gy.value.trim()) nd.gop_y = gy.value.trim();
